@@ -9,10 +9,10 @@ fleet is monorepo-vendored you may instead add a `replace` to a local checkout.
 
 1. **otx, mbx** — already shaped like the target; pure refactor that proves the
    seams. otx gains the atomic-write fix for free.
-2. **stx, chx** — payoff PRs: delete the local `shouldRetryNetwork`
+2. **stx** — payoff PRs: delete the local `shouldRetryNetwork`
    (`return err != nil`) and adopt `clicore/httpclient` → closes the
    retry-on-non-idempotent-POST and retry-on-permanent-error bugs at once.
-3. **ddx, kv, sgx, gumlet, ga-cli, merchant-cli** — inherit CLAUDECODE caps +
+3. **ddx, kv, gumlet, ga-cli, merchant-cli** — inherit CLAUDECODE caps +
    structured error kind + canonical exit codes by construction.
 4. **gx** — keep its GraphQL specifics; adopt `clicore/{config,output,cierrors}`.
 
@@ -43,6 +43,13 @@ CLAUDECODE=1 <tool> <list-cmd> --json | jq '.truncated'
 ## Fleet-wide acceptance (run from the monorepo root once all tools migrate)
 
 ```sh
-grep -rn 'return err != nil' cli_tools/*/internal/client/   # 0 shouldRetryNetwork hits
+grep -rnE 'func shouldRetry|StatusCode >= 500|StatusTooManyRequests' cli_tools/*/internal/client/   # 0 hits: retry decisions go through httpclient.ShouldRetry{Network,Status}
+grep -rn 'dry-run\|DryRun' cli_tools/*/internal/client/                                         # every client has the DRY-RUN chokepoint (confirm.DryRun)
 grep -rn 'O_TRUNC'           cli_tools/*/internal/config/    # 0 hits
 ```
+
+## Fleet contracts
+
+Every migrated tool must honour the RETRY RULE and DRY-RUN RULE documented in
+[`README.md`](README.md#fleet-contracts) (`httpclient.ShouldRetryStatus`,
+`confirm.DryRun`).

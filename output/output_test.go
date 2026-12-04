@@ -1,7 +1,9 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -95,5 +97,28 @@ func TestTruncatedMarker(t *testing.T) {
 	}
 	if m["truncated"] != true || m["shown"] != float64(3) || m["total"] != float64(9) {
 		t.Errorf("marker = %#v", m)
+	}
+}
+
+func TestCapAgentArrayHint(t *testing.T) {
+	t.Setenv("CLAUDECODE", "1")
+	arr := []byte("[" + strings.Repeat("1,", 249) + "1]")
+	var buf bytes.Buffer
+	_ = capAgentArray(arr, 0, "max-results", &buf)
+	got := buf.String()
+	for _, want := range []string{"100 of 250", "--max-results N (N > 100, up to 250)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("hint %q missing %q", got, want)
+		}
+	}
+	buf.Reset()
+	_ = capAgentArray(arr, 0, "", &buf)
+	if strings.Contains(got+buf.String(), "--limit 0") || strings.Contains(buf.String(), "--limit") {
+		t.Errorf("default hint must not name a flag or claim --limit 0: %q", buf.String())
+	}
+	// the hint is true: an explicit larger limit returns more rows
+	buf.Reset()
+	if out := capAgentArray(arr, 250, "limit", &buf); buf.Len() != 0 || !bytes.Equal(out, arr) {
+		t.Errorf("explicit limit 250 should return everything silently")
 	}
 }

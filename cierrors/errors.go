@@ -39,7 +39,7 @@ func (e *APIError) Error() string {
 //	0 success
 //	1 generic / network
 //	2 auth_failed / forbidden        (401, 403)
-//	3 validation                     (400, bad arguments)
+//	3 validation                     (400, 409, 422, bad arguments)
 //	4 not_found                      (404)
 //	5 rate_limited                   (429)
 //	6 write_locked                   (refused mutation — confirm required)
@@ -64,7 +64,7 @@ func ExitCodeFor(status int, kind string) int {
 	switch status {
 	case 401, 403:
 		return 2
-	case 400:
+	case 400, 409, 422:
 		return 3
 	case 404:
 		return 4
@@ -81,7 +81,7 @@ func KindForStatus(status int) string {
 		return "auth_failed"
 	case status == 403:
 		return "forbidden"
-	case status == 400:
+	case status == 400, status == 409, status == 422:
 		return "validation"
 	case status == 404:
 		return "not_found"

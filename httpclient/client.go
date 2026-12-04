@@ -4,8 +4,9 @@
 //     (a mid-flight failure may already have committed the write); and
 //   - never retry a permanent error (TLS/x509, DNS NXDOMAIN, ctx cancel).
 //
-// A clean 429/5xx HTTP response is retried for ANY method, since the server
-// rejected the request before acting on it.
+// HTTP statuses follow ShouldRetryStatus: 429 is retried for any method, 5xx
+// only for idempotent methods and POSTs explicitly marked read-only (a 502/504
+// from a gateway can follow a committed write).
 package httpclient
 
 import (
@@ -27,6 +28,8 @@ const (
 	DefaultMaxRetries = 3
 	DefaultTimeout    = 60 * time.Second
 	maxBackoff        = 60 * time.Second
+	// maxRetryAfter caps how long a server-supplied Retry-After may stall us.
+	maxRetryAfter = 60 * time.Second
 )
 
 // Authorizer injects auth onto each (re)tried request, so a refresh after a 401
@@ -45,6 +48,7 @@ type Client struct {
 	auth       Authorizer
 	maxRetries int
 	verbose    bool
+	readOnly   func(url string) bool
 }
 
 func New(baseURL string, auth Authorizer, opts ...Option) *Client {
@@ -67,6 +71,14 @@ type Option func(*Client)
 func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h } }
 func WithMaxRetries(n int) Option          { return func(c *Client) { c.maxRetries = n } }
 func WithVerbose(v bool) Option            { return func(c *Client) { c.verbose = v } }
+
+// WithReadOnlyPOST registers a predicate that marks POST requests to the given
+// URL as read-only (search / aggregate / query endpoints). Such POSTs are then
+// retried like idempotent requests on network errors and 5xx. Without it every
+// POST is treated as a write.
+func WithReadOnlyPOST(fn func(url string) bool) Option {
+	return func(c *Client) { c.readOnly = fn }
+}
 
 // BaseURL returns the configured origin.
 func (c *Client) BaseURL() string { return c.baseURL }
@@ -109,7 +121,7 @@ func (c *Client) Do(ctx context.Context, method, url string, body []byte, conten
 			}
 			// BUG-FIX #2: never retry a non-idempotent verb on a network error —
 			// the write may already have committed server-side.
-			if !idempotent(method) {
+			if !ShouldRetryNetwork(method, err) && !(c.readOnly != nil && method == http.MethodPost && c.readOnly(url)) {
 				return nil, nil, err
 			}
 			if attempt == c.maxRetries {
@@ -127,9 +139,9 @@ func (c *Client) Do(ctx context.Context, method, url string, body []byte, conten
 			continue
 		}
 
-		// A clean 429/5xx response means the request reached the server and was
-		// rejected before any state change — safe to retry for ANY method.
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		// 429 is retried for any method; 5xx only when ShouldRetryStatus allows
+		// (a gateway 502/504 can follow a committed write).
+		if ShouldRetryStatus(method, resp.StatusCode, c.readOnly != nil && method == http.MethodPost && c.readOnly(url)) {
 			ra := resp.Header.Get("Retry-After")
 			_ = resp.Body.Close()
 			if attempt == c.maxRetries {
@@ -154,12 +166,27 @@ func (c *Client) Do(ctx context.Context, method, url string, body []byte, conten
 // rewrite: never retry a permanent error (TLS/x509, DNS NXDOMAIN, ctx cancel),
 // and never retry a non-idempotent verb (POST/PATCH) — a mid-flight failure may
 // already have committed the write. A clean 429/5xx HTTP *response* is a
-// separate, method-independent decision (the server rejected before acting).
+// separate decision: see ShouldRetryStatus.
 func ShouldRetryNetwork(method string, err error) bool {
 	if err == nil || isPermanent(err) {
 		return false
 	}
 	return idempotent(method)
+}
+
+// ShouldRetryStatus reports whether an HTTP response status may be retried.
+// 429 is retried for any method (the server refused before acting). 5xx is
+// retried only for idempotent methods and for POSTs explicitly marked
+// read-only by the caller (readOnlyPOST), because a 502/504 from a gateway can
+// follow a committed write.
+func ShouldRetryStatus(method string, status int, readOnlyPOST bool) bool {
+	if status == http.StatusTooManyRequests {
+		return true
+	}
+	if status >= 500 {
+		return idempotent(method) || (method == http.MethodPost && readOnlyPOST)
+	}
+	return false
 }
 
 // idempotent reports whether method is safe to retry on a network failure.
@@ -193,11 +220,14 @@ func isPermanent(err error) bool {
 func backoff(attempt int, retryAfter string) time.Duration {
 	if retryAfter != "" {
 		if secs, err := strconv.Atoi(retryAfter); err == nil {
-			return time.Duration(secs) * time.Second
+			if secs < 0 {
+				secs = 0
+			}
+			return min(time.Duration(secs)*time.Second, maxRetryAfter)
 		}
 		if t, err := http.ParseTime(retryAfter); err == nil {
 			if d := time.Until(t); d > 0 {
-				return d
+				return min(d, maxRetryAfter)
 			}
 		}
 	}

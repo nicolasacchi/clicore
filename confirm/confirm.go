@@ -7,6 +7,7 @@
 package confirm
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -50,4 +51,28 @@ func Gate(out io.Writer, yes, dryRun bool, action string) (bool, error) {
 		return true, err
 	}
 	return false, nil
+}
+
+// ErrDryRun is returned by DryRun after it previewed a mutation. It is a
+// signal, not a failure: the tool's main must map it to exit 0 (IsDryRun).
+var ErrDryRun = errors.New("dry-run: request not sent")
+
+// IsDryRun reports whether err is (or wraps) ErrDryRun.
+func IsDryRun(err error) bool { return errors.Is(err, ErrDryRun) }
+
+// DryRun implements the fleet DRY-RUN RULE for a client chokepoint. Call it
+// right before sending a request the caller knows is a WRITE (decide by an
+// explicit write flag, never "method != GET": some reads are POSTs). When
+// dryRun is false it returns nil and the request proceeds. When true it prints
+// "DRY RUN: METHOD path" (plus the body, if any) to out and returns ErrDryRun;
+// the command must stop without sending and exit 0.
+func DryRun(out io.Writer, dryRun bool, method, path string, body []byte) error {
+	if !dryRun {
+		return nil
+	}
+	_, _ = fmt.Fprintf(out, "DRY RUN: %s %s\n", method, path)
+	if len(body) > 0 {
+		_, _ = fmt.Fprintf(out, "%s\n", body)
+	}
+	return ErrDryRun
 }
