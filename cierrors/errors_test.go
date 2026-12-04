@@ -36,7 +36,7 @@ func TestExitCodeFor(t *testing.T) {
 	}{
 		{0, "", 1}, {500, "", 1},
 		{401, "", 2}, {403, "", 2},
-		{400, "", 3}, {404, "", 4}, {429, "", 5},
+		{400, "", 3}, {409, "", 3}, {422, "", 3}, {404, "", 4}, {429, "", 5},
 		{0, "write_locked", 6}, {404, "write_locked", 6}, {0, "async_timeout", 7},
 	}
 	for _, tc := range cases {
@@ -48,7 +48,7 @@ func TestExitCodeFor(t *testing.T) {
 
 func TestKindForStatus(t *testing.T) {
 	cases := map[int]string{
-		401: "auth_failed", 403: "forbidden", 400: "validation",
+		401: "auth_failed", 403: "forbidden", 400: "validation", 409: "validation", 422: "validation",
 		404: "not_found", 429: "rate_limited", 503: "server_error", 418: "generic",
 	}
 	for status, want := range cases {

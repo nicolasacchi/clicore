@@ -5,6 +5,7 @@ package output
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 
 	"golang.org/x/term"
@@ -58,7 +59,23 @@ func TruncatedMarker(shown, total int) json.RawMessage {
 // AgentRowCap and humans are unbounded. Non-array data (objects, scalars) and
 // already-small arrays pass through unchanged. Pass the tool's own --limit flag
 // value (0 when unset).
+//
+// The hint printed on truncation does not name a flag (some tools have none);
+// use CapAgentArrayFlag to name the caller's own flag.
 func CapAgentArray(data []byte, userLimit int) []byte {
+	return capAgentArray(data, userLimit, "", os.Stderr)
+}
+
+// CapAgentArrayFlag is CapAgentArray with the caller's limit flag name (without
+// the leading dashes, e.g. "limit" or "max-results"), so the stderr hint names a
+// flag that exists and works: an explicit value > 0 always overrides the agent
+// cap (see ResolveLimit), so the hint asks for N larger than the rows shown and
+// reports the total.
+func CapAgentArrayFlag(data []byte, userLimit int, flagName string) []byte {
+	return capAgentArray(data, userLimit, flagName, os.Stderr)
+}
+
+func capAgentArray(data []byte, userLimit int, flagName string, w io.Writer) []byte {
 	limit := ResolveLimit(userLimit)
 	if limit <= 0 {
 		return data
@@ -71,6 +88,10 @@ func CapAgentArray(data []byte, userLimit int) []byte {
 	if err != nil {
 		return data
 	}
-	fmt.Fprintf(os.Stderr, "note: output capped to %d of %d rows (--limit / CLAUDECODE); pass --limit 0 for all\n", limit, len(arr))
+	if flagName != "" {
+		fmt.Fprintf(w, "note: output capped to %d of %d rows; pass --%s N (N > %d, up to %d) for more\n", limit, len(arr), flagName, limit, len(arr))
+	} else {
+		fmt.Fprintf(w, "note: output capped to %d of %d rows; pass the tool's row-limit flag with N > %d (up to %d) for more\n", limit, len(arr), limit, len(arr))
+	}
 	return capped
 }

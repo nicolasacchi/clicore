@@ -53,3 +53,21 @@ func TestGate_ProceedsWithYes(t *testing.T) {
 		t.Fatalf("--yes: want handled=false err=nil, got %v / %v", handled, err)
 	}
 }
+
+func TestDryRun_PreviewsAndSignals(t *testing.T) {
+	var buf bytes.Buffer
+	err := DryRun(&buf, true, "POST", "/v1/things", []byte(`{"a":1}`))
+	if !IsDryRun(err) {
+		t.Fatalf("want ErrDryRun, got %v", err)
+	}
+	if got := buf.String(); got != "DRY RUN: POST /v1/things\n{\"a\":1}\n" {
+		t.Errorf("unexpected output %q", got)
+	}
+}
+
+func TestDryRun_NoopWhenOff(t *testing.T) {
+	var buf bytes.Buffer
+	if err := DryRun(&buf, false, "DELETE", "/x", nil); err != nil || buf.Len() != 0 {
+		t.Fatalf("want silent nil, got %v %q", err, buf.String())
+	}
+}
