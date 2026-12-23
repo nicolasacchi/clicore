@@ -93,7 +93,7 @@ type Response struct {
 // returns the response body. The retry policy is method-aware.
 func (c *Client) Do(ctx context.Context, method, url string, body []byte, contentType string) ([]byte, *Response, error) {
 	retriedAuth := false
-	var lastErr error
+	readOnlyPOST := c.readOnly != nil && method == http.MethodPost && c.readOnly(url)
 
 	for attempt := 0; attempt <= c.maxRetries; attempt++ {
 		var r io.Reader
@@ -114,14 +114,13 @@ func (c *Client) Do(ctx context.Context, method, url string, body []byte, conten
 
 		resp, err := c.http.Do(req)
 		if err != nil {
-			lastErr = err
 			// BUG-FIX #3: never retry a permanent error.
 			if isPermanent(err) {
 				return nil, nil, err
 			}
 			// BUG-FIX #2: never retry a non-idempotent verb on a network error —
 			// the write may already have committed server-side.
-			if !ShouldRetryNetwork(method, err) && !(c.readOnly != nil && method == http.MethodPost && c.readOnly(url)) {
+			if !ShouldRetryNetwork(method, err) && !readOnlyPOST {
 				return nil, nil, err
 			}
 			if attempt == c.maxRetries {
@@ -136,12 +135,13 @@ func (c *Client) Do(ctx context.Context, method, url string, body []byte, conten
 		if resp.StatusCode == http.StatusUnauthorized && !retriedAuth && c.auth.OnUnauthorized() {
 			_ = resp.Body.Close()
 			retriedAuth = true
+			attempt-- // the new credential gets a try of its own, also after the last retry
 			continue
 		}
 
 		// 429 is retried for any method; 5xx only when ShouldRetryStatus allows
 		// (a gateway 502/504 can follow a committed write).
-		if ShouldRetryStatus(method, resp.StatusCode, c.readOnly != nil && method == http.MethodPost && c.readOnly(url)) {
+		if ShouldRetryStatus(method, resp.StatusCode, readOnlyPOST) {
 			ra := resp.Header.Get("Retry-After")
 			_ = resp.Body.Close()
 			if attempt == c.maxRetries {
@@ -153,11 +153,24 @@ func (c *Client) Do(ctx context.Context, method, url string, body []byte, conten
 			continue
 		}
 
-		b, _ := io.ReadAll(resp.Body)
+		b, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
+		if err != nil {
+			// The connection broke inside the answer. What arrived is not the
+			// answer. The server did act on the request, so only a read is repeated:
+			// a second DELETE would answer "not found".
+			err = fmt.Errorf("status %d, answer cut off after %d bytes: %w", resp.StatusCode, len(b), err)
+			if attempt == c.maxRetries || isPermanent(err) || (method != http.MethodGet && method != http.MethodHead && !readOnlyPOST) {
+				return nil, &Response{StatusCode: resp.StatusCode, Header: resp.Header}, err
+			}
+			if e := sleepCtx(ctx, backoff(attempt, "")); e != nil {
+				return nil, nil, e
+			}
+			continue
+		}
 		return b, &Response{StatusCode: resp.StatusCode, Header: resp.Header}, nil
 	}
-	return nil, nil, lastErr
+	return nil, nil, errors.New("no request was sent: negative retry limit")
 }
 
 // ShouldRetryNetwork reports whether a transport-level error for the given HTTP
