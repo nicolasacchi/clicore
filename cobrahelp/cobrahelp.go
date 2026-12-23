@@ -23,7 +23,9 @@ const (
 )
 
 // Compact replaces the "Global Flags" block on the help pages of root's
-// subcommands with a short one. The help of root keeps all descriptions.
+// subcommands with a short one. The help of root keeps all descriptions. A
+// persistent flag of a command below root is not in root's help, so it keeps its
+// full line on the pages that inherit it.
 //
 // The lines come from the flag definitions, so a flag defined later appears by
 // itself, and flags that share one variable are shown as one. Where a value
@@ -68,11 +70,16 @@ func Compact(root *cobra.Command, notes map[string]string, credentials ...string
 
 func compactGlobalFlags(cmd *cobra.Command) string {
 	var flags []*pflag.Flag
+	group := pflag.NewFlagSet("", pflag.ContinueOnError)
 	cmd.InheritedFlags().VisitAll(func(f *pflag.Flag) {
-		if !f.Hidden {
+		switch {
+		case cmd.Root().PersistentFlags().Lookup(f.Name) != f:
+			group.AddFlag(f)
+		case !f.Hidden:
 			flags = append(flags, f)
 		}
 	})
+	full := group.FlagUsages()
 
 	var items, credentials []string
 	for _, f := range flags {
@@ -97,13 +104,13 @@ func compactGlobalFlags(cmd *cobra.Command) string {
 		pointer = "credentials (" + strings.Join(credentials, ", ") + ") and " + pointer
 	}
 	if len(items) == 0 {
-		return "  " + pointer
+		return full + "  " + pointer
 	}
 	for i := range items[:len(items)-1] {
 		items[i] += ","
 	}
 	items[len(items)-1] += ";"
-	return wrap(append(items, pointer))
+	return full + wrap(append(items, pointer))
 }
 
 // mainFlag returns the flag that stands for all flags bound to f's variable: the

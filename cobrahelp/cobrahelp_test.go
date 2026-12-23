@@ -143,3 +143,25 @@ func TestCompact_UnknownNamePanics(t *testing.T) {
 	}()
 	Compact(newTool(), map[string]string{"limt": "N"})
 }
+
+func TestCompact_GroupFlagKeepsItsDescription(t *testing.T) {
+	root := newTool()
+	items := root.Commands()[0]
+	items.PersistentFlags().String("board", "", "Board to work on; required")
+	items.PersistentFlags().Bool("old", false, "Not shown")
+	if err := items.PersistentFlags().MarkHidden("old"); err != nil {
+		t.Fatal(err)
+	}
+	Compact(root, nil, "token")
+
+	block := global(t, help(t, root, "items", "list"))
+	if !strings.HasPrefix(block, "      --board string   Board to work on; required\n  --") {
+		t.Errorf("the group flag is not in full before the short lines:\n%s", block)
+	}
+	if strings.Contains(block, "--board <") || strings.Contains(block, "--old") {
+		t.Errorf("group flag shown twice, or hidden flag shown:\n%s", block)
+	}
+	if !strings.Contains(block, "--limit N (50)") || !strings.Contains(block, "(--token)") {
+		t.Errorf("the root's flags are not in the short lines:\n%s", block)
+	}
+}
