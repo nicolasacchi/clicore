@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,12 +41,24 @@ func Load(path string) (*File, error) {
 		return nil, err
 	}
 	if err := toml.Unmarshal(b, f); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, fmt.Errorf("parse %s: %w", path, SafeParseError(err))
 	}
 	if f.Projects == nil {
 		f.Projects = map[string]Project{}
 	}
 	return f, nil
+}
+
+// SafeParseError replaces an error of the TOML parser with one that names only
+// the line. The parser quotes what it found, and in a file of credentials
+// that can be a part of a key that is not in quotes. Any other error is returned
+// as it is.
+func SafeParseError(err error) error {
+	var syntax toml.ParseError
+	if errors.As(err, &syntax) {
+		return fmt.Errorf("TOML error on line %d", syntax.Position.Line)
+	}
+	return err
 }
 
 // Save writes the shared File shape to path atomically. Tools that keep their

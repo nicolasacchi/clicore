@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
@@ -142,5 +143,21 @@ func TestMaskSecret(t *testing.T) {
 	}
 	if got := MaskSecret("short"); got != "*****" {
 		t.Errorf("short secret should be all stars, got %q", got)
+	}
+}
+
+func TestSyntaxErrorsDoNotQuoteTheFile(t *testing.T) {
+	for _, line := range []string{"api_key = SECRETVALUE", "SECRETVALUE==", `api_key = "SECRETVALUE`} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte("[projects.a]\n"+line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(path)
+		if err == nil || strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "line ") {
+			t.Errorf("%q: error %v, want the line and no value", line, err)
+		}
+	}
+	if err := SafeParseError(os.ErrNotExist); err != os.ErrNotExist {
+		t.Errorf("an error that is not about the syntax changed to %v", err)
 	}
 }
