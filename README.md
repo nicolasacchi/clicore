@@ -22,6 +22,7 @@ go get github.com/nicolasacchi/clicore@latest
 | `cierrors` | Canonical `APIError{Status,Kind,Detail,Hint}` + the **single fleet exit-code table** (`ExitCode()`), `KindForStatus`. |
 | `confirm` | Write-safety gate: `Require`/`Gate` refuse destructive verbs unless `--yes`, returning a `write_locked` `cierrors.APIError` (exit 6); `--dry-run` previews; `DryRun` formats the fleet DRY-RUN contract for a client chokepoint. No cobra dependency — pass primitives + `cmd.OutOrStdout()`. |
 | `redact` | Masks credential keys + email/phone PII in `--verbose` request/response bodies and URLs (`Body`/`URL`/`Token`). |
+| `cobrahelp` | `Compact` replaces the full "Global Flags" block, which cobra repeats on every subcommand page, with a few lines: names, shorthands, value types, defaults. They come from the flag definitions; the root's help keeps all descriptions. The only package that imports cobra. |
 
 ## Exit-code table (canonical, via `cierrors.APIError.ExitCode()`)
 
