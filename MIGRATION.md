@@ -29,6 +29,7 @@ packages, and `write_locked`→exit 6.
 - [ ] Map errors to `cierrors.APIError`; `main.go` exits via `.ExitCode()`.
 - [ ] Replace the local `internal/redact` and `internal/commands/confirm.go` with `clicore/redact` and `clicore/confirm`.
 - [ ] Call `cobrahelp.Compact` after the global flags are defined, with a short text for the flags whose value needs one, and test one help page.
+- [ ] Start the tool with `cobrahelp.Execute(root)`, or `cobrahelp.ExecuteContext(ctx, root)` where the commands use a context, and test that a wrong word after a group is an error.
 - [ ] Drop the per-tool CI Go pin; the shared `ci.yml` uses `go-version-file: go.mod`.
 
 ## Adopting evidence and receipts (opt-in)

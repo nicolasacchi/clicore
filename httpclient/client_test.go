@@ -215,3 +215,47 @@ func TestRetry_GetRetriedOn5xx(t *testing.T) {
 		t.Fatalf("want 2 calls, got %d", calls)
 	}
 }
+
+// The token expires while the server is failing: the 401 comes on the last try.
+func TestRetry_RefreshOnLastAttempt(t *testing.T) {
+	var calls, refreshed int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch atomic.AddInt32(&calls, 1) {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case 2:
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			_, _ = w.Write([]byte("ok"))
+		}
+	}))
+	defer srv.Close()
+	c := New(srv.URL, refreshAuth{&refreshed}, WithHTTPClient(srv.Client()), WithMaxRetries(1))
+	b, resp, err := c.Do(context.Background(), http.MethodGet, srv.URL, nil, "")
+	if err != nil || resp == nil || string(b) != "ok" {
+		t.Fatalf("body %q, response %v, error %v", b, resp, err)
+	}
+}
+
+func TestCutOffAnswerIsNotASuccess(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		calls  int32
+	}{{http.MethodGet, 2}, {http.MethodPost, 1}, {http.MethodDelete, 1}} {
+		var calls int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&calls, 1)
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte(`{"a":1`))
+		}))
+		c := New(srv.URL, noAuth{}, WithHTTPClient(srv.Client()), WithMaxRetries(1))
+		b, _, err := c.Do(context.Background(), tc.method, srv.URL, []byte("{}"), "application/json")
+		srv.Close()
+		if err == nil || b != nil {
+			t.Errorf("%s: body %q, error %v; want an error and no body", tc.method, b, err)
+		}
+		if calls != tc.calls {
+			t.Errorf("%s: %d calls, want %d", tc.method, calls, tc.calls)
+		}
+	}
+}
