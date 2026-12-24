@@ -6,6 +6,7 @@ package redact
 
 import (
 	"encoding/json"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -70,13 +71,51 @@ func Body(b []byte) string {
 }
 
 // URL masks PII in query-string values (emails and E.164 phones, e.g. Klaviyo
-// filter=equals(email,"x@y.com")). The path is left untouched.
+// filter=equals(email,"x@y.com")), whether the query is written literally or
+// percent-encoded, as url.Values.Encode produces it (%40 for "@", %2B for "+").
+// Parameters without PII, and the path, are left untouched.
 func URL(raw string) string {
 	i := strings.IndexByte(raw, '?')
 	if i < 0 {
 		return raw
 	}
-	return raw[:i+1] + maskPII(raw[i+1:])
+	params := strings.Split(raw[i+1:], "&")
+	for j, p := range params {
+		params[j] = maskParam(p)
+	}
+	return raw[:i+1] + strings.Join(params, "&")
+}
+
+// encodedAtRe and encodedPhoneRe are the fallback for a parameter that cannot
+// be decoded as a whole because it holds an invalid escape somewhere.
+var (
+	encodedAtRe    = regexp.MustCompile(`(?i)[A-Za-z0-9._%+\-]+%40[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	encodedPhoneRe = regexp.MustCompile(`(?i)%2B[0-9]{8,15}`)
+)
+
+// maskParam masks PII in one raw key=value pair of a query string.
+func maskParam(p string) string {
+	// The literal form goes first: decoding turns the "+" of a phone number
+	// that was not escaped into a space.
+	p = maskPII(p)
+	dec, err := url.QueryUnescape(p)
+	if err != nil {
+		return encodedPhoneRe.ReplaceAllString(encodedAtRe.ReplaceAllString(p, Marker), Marker)
+	}
+	masked := maskPII(dec)
+	if masked == dec {
+		return p
+	}
+	key, val, ok := strings.Cut(masked, "=")
+	if !ok {
+		return escapeKeepingMarker(masked)
+	}
+	return escapeKeepingMarker(key) + "=" + escapeKeepingMarker(val)
+}
+
+// escapeKeepingMarker query-escapes s but leaves Marker readable.
+func escapeKeepingMarker(s string) string {
+	return strings.ReplaceAll(url.QueryEscape(s), url.QueryEscape(Marker), Marker)
 }
 
 // maskPII replaces emails and E.164 phone numbers anywhere in s.
