@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -69,5 +70,34 @@ func TestToken_Preview(t *testing.T) {
 	}
 	if Token("") != "" {
 		t.Fatal("empty token should yield empty preview")
+	}
+}
+
+func TestURL_MasksPercentEncodedPII(t *testing.T) {
+	q := url.Values{"filter": {`equals(email,"x+tag@y.com")`}, "page[size]": {"20"}, "tel": {"+393331234567"}}
+	got := URL("https://a.example/api/profiles?" + q.Encode())
+	for _, leak := range []string{"y.com", "tag", "393331234567"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("URL() = %q still holds %q", got, leak)
+		}
+	}
+	for _, keep := range []string{"filter=equals%28email%2C%22" + Marker + "%22%29", "page%5Bsize%5D=20", "tel=" + Marker} {
+		if !strings.Contains(got, keep) {
+			t.Errorf("URL() = %q, want it to hold %q", got, keep)
+		}
+	}
+}
+
+func TestURL_MasksEncodedPIINextToInvalidEscape(t *testing.T) {
+	got := URL("https://a.example/p?q=100%zz,x%40y.com,%2B393331234567")
+	if strings.Contains(got, "y.com") || strings.Contains(got, "393331234567") {
+		t.Errorf("URL() = %q leaks PII", got)
+	}
+}
+
+func TestURL_LeavesCleanQueryUntouched(t *testing.T) {
+	raw := "https://a.example/x%40y.com?a=1&b=c%20d&b=%7Bz%7D&flag"
+	if got := URL(raw); got != raw {
+		t.Errorf("URL() = %q, want it unchanged", got)
 	}
 }
