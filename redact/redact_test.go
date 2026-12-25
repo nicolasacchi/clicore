@@ -29,6 +29,19 @@ func TestBody_NonJSONFallback(t *testing.T) {
 	}
 }
 
+func TestBody_RedactsSecretKey(t *testing.T) {
+	for _, in := range []string{
+		`{"attributes":{"name":"hook","secret_key":"hunter2"}}`,
+		`{"attributes":{"name":"hook","Secret_Key":"hunter2"}}`,
+		`cut off: {"name":"hook","secret_key": "hunter2"`,
+	} {
+		out := Body([]byte(in))
+		if strings.Contains(out, "hunter2") || !strings.Contains(out, Marker) || !strings.Contains(out, `"name":"hook"`) {
+			t.Errorf("Body(%s) = %s", in, out)
+		}
+	}
+}
+
 // TestBody_RedactsEmailAndPhonePII covers the PII path: a GDPR/profile body
 // carries email + phone in VALUES (not credential keys); both must be masked.
 func TestBody_RedactsEmailAndPhonePII(t *testing.T) {
