@@ -21,7 +21,7 @@ const maxBodyLen = 4096
 var sensitiveKeys = map[string]struct{}{
 	"secret_access_key": {}, "secretaccesskey": {},
 	"access_key_id": {}, "accesskeyid": {},
-	"secret": {}, "secretkey": {},
+	"secret": {}, "secretkey": {}, "secret_key": {},
 	"clientsecret": {}, "client_secret": {},
 	"password": {}, "passwd": {},
 	"apikey": {}, "api_key": {},
@@ -46,7 +46,7 @@ var (
 	phoneRe = regexp.MustCompile(`\+[0-9]{8,15}`)
 	// Fallback for non-JSON bodies: "key":"value" with a sensitive key
 	// (case-insensitive; includes camelCase/concatenated variants).
-	kvRe = regexp.MustCompile(`(?i)"(secret_access_key|secretaccesskey|access_key_id|accesskeyid|secret|secretkey|client_secret|clientsecret|password|passwd|api_key|apikey|access_token|refresh_token|private_key|privatekey|authorization)"\s*:\s*"[^"]*"`)
+	kvRe = regexp.MustCompile(`(?i)"(secret_access_key|secretaccesskey|access_key_id|accesskeyid|secret|secretkey|secret_key|client_secret|clientsecret|password|passwd|api_key|apikey|access_token|refresh_token|private_key|privatekey|authorization)"\s*:\s*"[^"]*"`)
 )
 
 // Body returns a redacted copy of a request/response body suitable for logging.
